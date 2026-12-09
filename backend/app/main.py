@@ -1,0 +1,93 @@
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.database import Base, engine, get_db
+from app.models import (  # noqa: F401
+    AffectedProduct,
+    Indicator,
+    PrioritizationConfig,
+    SyncStatus,
+    Vulnerability,
+    VulnerabilityCwe,
+    VulnerabilityReference,
+)
+from app.routes.dashboard import router as dashboard_router
+from app.routes.indicators import router as indicators_router
+from app.routes.sync import router as sync_router
+from app.routes.vulnerabilities import router as vulnerabilities_router
+from app.services.sync_manager import start_scheduler, stop_scheduler
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+
+Base.metadata.create_all(bind=engine)
+
+
+def _ensure_sqlite_columns() -> None:
+    if not str(engine.url).startswith("sqlite"):
+        return
+    with engine.begin() as conn:
+        cols = {row[1] for row in conn.execute(text("PRAGMA table_info(vulnerabilities)")).fetchall()}
+        if "cvss_source" not in cols:
+            conn.execute(text("ALTER TABLE vulnerabilities ADD COLUMN cvss_source VARCHAR(128)"))
+        if "cvss_type" not in cols:
+            conn.execute(text("ALTER TABLE vulnerabilities ADD COLUMN cvss_type VARCHAR(32)"))
+
+
+_ensure_sqlite_columns()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    start_scheduler()
+    try:
+        yield
+    finally:
+        await stop_scheduler()
+
+
+app = FastAPI(
+    title=settings.APP_NAME,
+    description="Real-Time Vulnerability Intelligence & Prioritization Platform",
+    version=settings.APP_VERSION,
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.get_cors_origins(),
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(indicators_router)
+app.include_router(dashboard_router)
+app.include_router(vulnerabilities_router)
+app.include_router(sync_router)
+
+
+@app.get("/")
+def root():
+    return {
+        "message": "SentinelSOC API is running",
+        "version": settings.APP_VERSION,
+    }
+
+
+@app.get("/api/health")
+def health_check(db: Session = Depends(get_db)):
+    db.execute(text("SELECT 1"))
+    return {
+        "status": "healthy",
+        "database": "connected",
+        "version": settings.APP_VERSION,
+    }
