@@ -26,7 +26,7 @@ def get_sync_status(db: Session = Depends(get_db)):
 @router.post("/sync/trigger")
 async def trigger_sync(payload: SyncTriggerRequest | None = None):
     source = payload.source if payload else "all"
-    allowed = {"all", "nvd", "epss", "kev", "cisa_kev", "first_epss"}
+    allowed = {"all", "nvd", "epss", "kev", "cisa_kev", "first_epss", "github"}
     if source.strip().lower() not in allowed:
         raise HTTPException(
             status_code=400,

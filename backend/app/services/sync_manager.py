@@ -10,6 +10,7 @@ from app.services.correlator import get_or_create_sync_status
 from app.services.epss_service import sync_first_epss
 from app.services.kev_service import sync_cisa_kev
 from app.services.nvd_service import sync_nvd
+from app.services.github_advisories_service import sync_github_advisories
 
 logger = logging.getLogger("sentinelsoc.sync")
 
@@ -18,6 +19,11 @@ _scheduler_task: asyncio.Task | None = None
 _active_sync_task: asyncio.Task | None = None
 
 SOURCE_METADATA = {
+    "GITHUB_ADVISORIES": {
+        "display_name": "GitHub Security Advisories",
+        "schedule_description": "Incremental (24h)",
+        "source_url": "https://github.com/advisories",
+    },
     "CISA_KEV": {
         "display_name": "CISA KEV",
         "schedule_description": f"Daily ({settings.KEV_SYNC_INTERVAL_HOURS}h)",
@@ -39,7 +45,7 @@ SOURCE_METADATA = {
 def ensure_sync_rows_exist() -> None:
     db = SessionLocal()
     try:
-        for src in ("NVD", "FIRST_EPSS", "CISA_KEV"):
+        for src in ("NVD", "FIRST_EPSS", "CISA_KEV", "GITHUB_ADVISORIES"):
             get_or_create_sync_status(db, src)
     finally:
         db.close()
@@ -88,6 +94,12 @@ async def run_sync_pipeline(source: str = "all") -> dict[str, Any]:
                 except Exception as exc:
                     results["FIRST_EPSS"] = {"status": "error", "error": str(exc)}
 
+            if normalized in ("all", "github"):
+                try:
+                    results["GITHUB_ADVISORIES"] = await sync_github_advisories(db)
+                except Exception as exc:
+                    results["GITHUB_ADVISORIES"] = {"status": "error", "error": str(exc)}
+
             return {"started": True, "results": results}
         finally:
             db.close()
@@ -124,15 +136,17 @@ async def _scheduler_loop() -> None:
                 kev_rec = get_or_create_sync_status(db, "CISA_KEV")
                 nvd_rec = get_or_create_sync_status(db, "NVD")
                 epss_rec = get_or_create_sync_status(db, "FIRST_EPSS")
+                github_rec = get_or_create_sync_status(db, "GITHUB_ADVISORIES")
                 db_empty = db.query(Vulnerability.id).first() is None
 
                 kev_due = _is_due(kev_rec, timedelta(hours=settings.KEV_SYNC_INTERVAL_HOURS))
                 nvd_due = _is_due(nvd_rec, timedelta(minutes=settings.NVD_SYNC_INTERVAL_MINUTES))
                 epss_due = _is_due(epss_rec, timedelta(hours=settings.EPSS_SYNC_INTERVAL_HOURS))
+                github_due = _is_due(github_rec, timedelta(hours=24))
             finally:
                 db.close()
 
-            if db_empty or (kev_due and nvd_due and epss_due):
+            if db_empty or (kev_due and nvd_due and epss_due and github_due):
                 await run_sync_pipeline("all")
             else:
                 if kev_due:
@@ -141,6 +155,8 @@ async def _scheduler_loop() -> None:
                     await run_sync_pipeline("nvd")
                 if epss_due:
                     await run_sync_pipeline("epss")
+                if github_due:
+                    await run_sync_pipeline("github")
         except asyncio.CancelledError:
             raise
         except Exception as exc:

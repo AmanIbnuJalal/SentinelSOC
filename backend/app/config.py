@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     CISA_KEV_URL: str = (
         "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
     )
+    GITHUB_ADVISORIES_URL: str = "https://api.github.com/advisories"
+    GITHUB_TOKEN: str | None = None
 
     # Sync Configuration
     AUTO_SYNC_ON_STARTUP: bool = True

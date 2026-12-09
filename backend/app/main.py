@@ -42,6 +42,10 @@ def _ensure_sqlite_columns() -> None:
             conn.execute(text("ALTER TABLE vulnerabilities ADD COLUMN cvss_source VARCHAR(128)"))
         if "cvss_type" not in cols:
             conn.execute(text("ALTER TABLE vulnerabilities ADD COLUMN cvss_type VARCHAR(32)"))
+        if "ghsa_ids" not in cols:
+            conn.execute(text("ALTER TABLE vulnerabilities ADD COLUMN ghsa_ids TEXT"))
+        if "source_observations" not in cols:
+            conn.execute(text("ALTER TABLE vulnerabilities ADD COLUMN source_observations TEXT"))
 
 
 _ensure_sqlite_columns()

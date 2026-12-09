@@ -131,7 +131,7 @@ def serialize_vuln_detail(vuln: Vulnerability) -> VulnerabilityDetailResponse:
 
 
 def build_sync_overview(db: Session) -> SyncOverviewResponse:
-    order = ["NVD", "FIRST_EPSS", "CISA_KEV"]
+    order = ["NVD", "FIRST_EPSS", "CISA_KEV", "GITHUB_ADVISORIES"]
     sources_out: list[SyncSourceStatusResponse] = []
     latest_success: datetime | None = None
     has_errors = False
