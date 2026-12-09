@@ -1,5 +1,8 @@
 import re
+import csv
+import io
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
@@ -12,6 +15,7 @@ from app.schemas.vulnerability import (
 from app.services.epss_service import fetch_single_cve_epss
 from app.services.nvd_service import fetch_single_cve_from_nvd
 from app.services.serializer import serialize_vuln_detail, serialize_vuln_list_item
+from app.services.osv_service import fetch_osv_by_id
 
 router = APIRouter(prefix="/api/vulnerabilities", tags=["Vulnerabilities"])
 
@@ -133,6 +137,35 @@ def list_vulnerabilities(
     )
 
 
+@router.get("/export/csv")
+def export_vulnerabilities_csv(db: Session = Depends(get_db)):
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "CVE ID", "Title", "CVSS Score", "CVSS Severity", "EPSS Score",
+        "EPSS Percentile", "CISA KEV", "Priority", "Published", "Modified",
+    ])
+    for vuln in db.query(Vulnerability).order_by(Vulnerability.priority_rank.asc()).all():
+        writer.writerow([
+            vuln.cve_id,
+            vuln.title or "",
+            vuln.cvss_score if vuln.cvss_score is not None else "",
+            vuln.cvss_severity or "",
+            vuln.epss_score if vuln.epss_score is not None else "",
+            vuln.epss_percentile if vuln.epss_percentile is not None else "",
+            "Yes" if vuln.is_kev else "No",
+            vuln.priority_level,
+            vuln.published_date.isoformat() if vuln.published_date else "",
+            vuln.last_modified_date.isoformat() if vuln.last_modified_date else "",
+        ])
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=sentinelsoc-vulnerabilities.csv"},
+    )
+
+
 @router.get("/{cve_id}", response_model=VulnerabilityDetailResponse)
 def get_vulnerability_detail(cve_id: str, db: Session = Depends(get_db)):
     normalized = cve_id.strip().upper()
@@ -140,6 +173,20 @@ def get_vulnerability_detail(cve_id: str, db: Session = Depends(get_db)):
     if vuln is None:
         raise HTTPException(status_code=404, detail=f"{normalized} not found in local database.")
     return serialize_vuln_detail(vuln)
+
+
+@router.post("/{cve_id}/osv")
+async def lookup_cve_in_osv(cve_id: str, db: Session = Depends(get_db)):
+    normalized = cve_id.strip().upper()
+    if not CVE_REGEX.match(normalized):
+        raise HTTPException(status_code=400, detail="Invalid CVE identifier format.")
+    try:
+        record = await fetch_osv_by_id(db, normalized)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"OSV lookup failed: {exc}") from exc
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"{normalized} was not found in OSV.")
+    return {"source": "OSV", "cve_id": normalized, "record": record}
 
 
 @router.post("/{cve_id}/lookup", response_model=VulnerabilityDetailResponse)

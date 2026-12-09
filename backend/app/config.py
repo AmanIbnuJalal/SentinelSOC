@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     )
     GITHUB_ADVISORIES_URL: str = "https://api.github.com/advisories"
     GITHUB_TOKEN: str | None = None
+    OSV_API_URL: str = "https://api.osv.dev/v1/vulns"
 
     # Sync Configuration
     AUTO_SYNC_ON_STARTUP: bool = True

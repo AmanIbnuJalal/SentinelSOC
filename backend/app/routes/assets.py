@@ -130,3 +130,66 @@ def get_epss_history(cve_id: str, db: Session = Depends(get_db)):
         "coverage": "available" if points else "not yet available",
         "points": points,
     }
+
+
+@router.get("/{asset_id}/graph")
+def get_asset_graph(asset_id: int, db: Session = Depends(get_db)):
+    asset = db.query(Asset).filter(Asset.id == asset_id).first()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Asset not found.")
+
+    nodes = [{
+        "id": f"asset:{asset.id}",
+        "label": asset.name,
+        "type": "asset",
+        "qualified": "registered by administrator",
+    }]
+    edges = []
+    products = db.query(AffectedProduct).join(Vulnerability).all()
+    seen_cves: set[str] = set()
+    for affected in products:
+        vendor = (asset.vendor or "").lower().strip()
+        product = (asset.product or "").lower().strip()
+        if not product:
+            continue
+        vendor_match = not vendor or vendor in affected.vendor.lower() or affected.vendor.lower() in vendor
+        product_match = product in affected.product.lower() or affected.product.lower() in product
+        if not (vendor_match and product_match):
+            continue
+        vuln = affected.vulnerability
+        cve_node = f"cve:{vuln.cve_id}"
+        if vuln.cve_id not in seen_cves:
+            nodes.append({
+                "id": cve_node,
+                "label": vuln.cve_id,
+                "type": "cve",
+                "qualified": "uncertain vendor/product name match; version not verified",
+            })
+            seen_cves.add(vuln.cve_id)
+        edges.append({
+            "source": f"asset:{asset.id}",
+            "target": cve_node,
+            "label": "possible affected relationship",
+            "qualified": True,
+        })
+        for cwe in vuln.cwes:
+            cwe_node = f"cwe:{cwe.cwe_id}"
+            if not any(node["id"] == cwe_node for node in nodes):
+                nodes.append({
+                    "id": cwe_node,
+                    "label": cwe.cwe_id,
+                    "type": "cwe",
+                    "qualified": "source-provided CWE association",
+                })
+            edges.append({
+                "source": cve_node,
+                "target": cwe_node,
+                "label": "associated weakness",
+                "qualified": True,
+            })
+
+    return {
+        "disclaimer": "Relationships are limited to verified registry data and uncertain name matches. No real attack chain is asserted.",
+        "nodes": nodes,
+        "edges": edges,
+    }
