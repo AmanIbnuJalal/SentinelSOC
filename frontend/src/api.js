@@ -1,9 +1,11 @@
 const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
 
 async function request(path, options = {}) {
+  const token = localStorage.getItem("sentinelsoc_admin_token");
   const response = await fetch(`${API_BASE}${path}`, {
     headers: {
       "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(options.headers || {}),
     },
     ...options,
@@ -126,4 +128,11 @@ export function fetchAssetMatches(assetId) {
 
 export function fetchEpssHistory(cveId) {
   return request(`/api/assets/epss/${encodeURIComponent(cveId)}/history`);
+}
+
+export function adminLogin(username, password) {
+  return request("/api/admin/login", {
+    method: "POST",
+    body: JSON.stringify({ username, password }),
+  });
 }

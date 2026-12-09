@@ -6,6 +6,7 @@ from app.database import get_db
 from app.models.asset import Asset
 from app.models.epss_snapshot import EpssSnapshot
 from app.models.vulnerability import Vulnerability, AffectedProduct
+from app.services.auth_service import require_admin
 
 router = APIRouter(prefix="/api/assets", tags=["Asset Inventory"])
 
@@ -43,7 +44,11 @@ def list_assets(db: Session = Depends(get_db)):
 
 
 @router.post("/")
-def create_asset(payload: AssetCreate, db: Session = Depends(get_db)):
+def create_asset(
+    payload: AssetCreate,
+    db: Session = Depends(get_db),
+    _admin: dict = Depends(require_admin),
+):
     criticality = payload.criticality.strip().lower()
     if criticality not in {"low", "medium", "high", "critical"}:
         raise HTTPException(status_code=400, detail="Criticality must be low, medium, high or critical.")

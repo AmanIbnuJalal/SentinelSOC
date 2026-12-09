@@ -14,6 +14,7 @@ from app.services.prioritizer import (
 )
 from app.services.serializer import build_sync_overview
 from app.services.sync_manager import is_sync_running, trigger_background_sync
+from app.services.auth_service import require_admin
 
 router = APIRouter(prefix="/api", tags=["Sync & Configuration"])
 
@@ -24,7 +25,10 @@ def get_sync_status(db: Session = Depends(get_db)):
 
 
 @router.post("/sync/trigger")
-async def trigger_sync(payload: SyncTriggerRequest | None = None):
+async def trigger_sync(
+    payload: SyncTriggerRequest | None = None,
+    _admin: dict = Depends(require_admin),
+):
     source = payload.source if payload else "all"
     allowed = {"all", "nvd", "epss", "kev", "cisa_kev", "first_epss", "github"}
     if source.strip().lower() not in allowed:

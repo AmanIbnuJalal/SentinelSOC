@@ -15,6 +15,7 @@ import {
   fetchAssets,
   createAsset,
   fetchAssetMatches,
+  adminLogin,
   triggerSync,
   updatePrioritizationConfig,
 } from "./api";
@@ -107,6 +108,9 @@ function App() {
     notes: "",
   });
   const [assetMessage, setAssetMessage] = useState(null);
+  const [adminSession, setAdminSession] = useState(Boolean(localStorage.getItem("sentinelsoc_admin_token")));
+  const [adminForm, setAdminForm] = useState({ username: "", password: "" });
+  const [adminMessage, setAdminMessage] = useState(null);
 
   const loadSummary = useCallback(async () => {
     try {
@@ -385,6 +389,20 @@ function App() {
     }
   };
 
+  const handleAdminLogin = async (event) => {
+    event.preventDefault();
+    setAdminMessage(null);
+    try {
+      const result = await adminLogin(adminForm.username, adminForm.password);
+      localStorage.setItem("sentinelsoc_admin_token", result.access_token);
+      setAdminSession(true);
+      setAdminForm({ username: "", password: "" });
+      setAdminMessage("Administrator session started.");
+    } catch (err) {
+      setAdminMessage(err.message || "Administrator login failed.");
+    }
+  };
+
   const handleSaveConfig = async (e) => {
     e.preventDefault();
     if (!configForm) return;
@@ -441,7 +459,7 @@ function App() {
 
         <div className="nav-label">MONITORING</div>
 
-        {["Dashboard", "Vulnerabilities", "Cybersecurity News", "AI Cybersecurity Assistant", "Assets", "Analytics", "Sources"].map((item) => (
+        {["Dashboard", "Vulnerabilities", "Cybersecurity News", "AI Cybersecurity Assistant", "Assets", "Analytics", "Sources", "Admin"].map((item) => (
           <button
             key={item}
             className={`nav-item ${activePage === item ? "active" : ""}`}
@@ -460,6 +478,8 @@ function App() {
                 ? "✦"
                 : item === "Assets"
                 ? "▣"
+                : item === "Admin"
+                ? "⚿"
                 : "◎"}
             </span>
             {item}
@@ -1313,6 +1333,57 @@ function App() {
                   </div>
                 ))}
               </div>
+            )}
+          </section>
+        )}
+
+        {activePage === "Admin" && (
+          <section className="admin-page">
+            <div className="page-intro">
+              <div>
+                <h2>Administrator</h2>
+                <p>Single-administrator access for synchronization and management operations.</p>
+              </div>
+            </div>
+            {adminSession ? (
+              <div className="panel admin-panel">
+                <h3>Administrator session active</h3>
+                <p>Protected synchronization and asset-management actions are authorized.</p>
+                {adminMessage && <div className="config-feedback">{adminMessage}</div>}
+                <button
+                  className="secondary-button"
+                  onClick={() => {
+                    localStorage.removeItem("sentinelsoc_admin_token");
+                    setAdminSession(false);
+                    setAdminMessage("Administrator session ended.");
+                  }}
+                >
+                  Logout
+                </button>
+              </div>
+            ) : (
+              <form className="panel admin-panel" onSubmit={handleAdminLogin}>
+                <h3>Admin login</h3>
+                <label>
+                  <span>Username</span>
+                  <input
+                    value={adminForm.username}
+                    onChange={(event) => setAdminForm((prev) => ({ ...prev, username: event.target.value }))}
+                    autoComplete="username"
+                  />
+                </label>
+                <label>
+                  <span>Password</span>
+                  <input
+                    type="password"
+                    value={adminForm.password}
+                    onChange={(event) => setAdminForm((prev) => ({ ...prev, password: event.target.value }))}
+                    autoComplete="current-password"
+                  />
+                </label>
+                {adminMessage && <div className="config-feedback">{adminMessage}</div>}
+                <button className="primary-button" type="submit">Login</button>
+              </form>
             )}
           </section>
         )}

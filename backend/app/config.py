@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     LLM_API_URL: str | None = None
     LLM_API_KEY: str | None = None
     LLM_MODEL: str = "gpt-4o-mini"
+    ADMIN_USERNAME: str | None = None
+    ADMIN_PASSWORD: str | None = None
+    ADMIN_SESSION_SECRET: str | None = None
 
     @field_validator("NVD_API_KEY", mode="before")
     @classmethod

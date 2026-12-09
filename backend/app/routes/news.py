@@ -6,6 +6,7 @@ from app.database import get_db
 from app.models.news import NewsArticle
 from app.models.news_source_status import NewsSourceStatus
 from app.services.news_service import refresh_news
+from app.services.auth_service import require_admin
 
 router = APIRouter(prefix="/api/news", tags=["Cybersecurity News"])
 
@@ -67,7 +68,10 @@ async def list_news(
 
 
 @router.post("/refresh")
-async def refresh_news_feed(db: Session = Depends(get_db)):
+async def refresh_news_feed(
+    db: Session = Depends(get_db),
+    _admin: dict = Depends(require_admin),
+):
     try:
         return await refresh_news(db)
     except Exception as exc:

@@ -26,6 +26,7 @@ from app.routes.indicators import router as indicators_router
 from app.routes.news import router as news_router
 from app.routes.assistant import router as assistant_router
 from app.routes.assets import router as assets_router
+from app.routes.admin import router as admin_router
 from app.routes.sync import router as sync_router
 from app.routes.vulnerabilities import router as vulnerabilities_router
 from app.services.sync_manager import start_scheduler, stop_scheduler
@@ -91,6 +92,7 @@ app.include_router(sync_router)
 app.include_router(news_router)
 app.include_router(assistant_router)
 app.include_router(assets_router)
+app.include_router(admin_router)
 
 
 @app.get("/")
