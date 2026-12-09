@@ -6,6 +6,8 @@ import {
   fetchVulnerabilities,
   fetchVulnerabilityDetail,
   lookupCveOnline,
+  fetchNews,
+  refreshNews,
   triggerSync,
   updatePrioritizationConfig,
 } from "./api";
@@ -60,6 +62,14 @@ function App() {
   // Sync state
   const [syncOverview, setSyncOverview] = useState(null);
   const [syncActionMessage, setSyncActionMessage] = useState(null);
+
+  // Cybersecurity news state
+  const [newsData, setNewsData] = useState({ items: [], total: 0, page: 1, total_pages: 1 });
+  const [newsLoading, setNewsLoading] = useState(false);
+  const [newsError, setNewsError] = useState(null);
+  const [newsSearch, setNewsSearch] = useState("");
+  const [newsCategory, setNewsCategory] = useState("All");
+  const [newsRefreshMessage, setNewsRefreshMessage] = useState(null);
 
   // Prioritization config editor state
   const [configForm, setConfigForm] = useState(null);
@@ -118,6 +128,24 @@ function App() {
     }
   }, [debouncedSearch, severity, priority, kevFilter, epssRange, sortBy, sortOrder, page]);
 
+  const loadNews = useCallback(async () => {
+    setNewsLoading(true);
+    try {
+      const data = await fetchNews({
+        q: newsSearch,
+        category: newsCategory,
+        page: newsData.page,
+        page_size: 20,
+      });
+      setNewsData(data);
+      setNewsError(null);
+    } catch (err) {
+      setNewsError(err.message || "Failed to load cybersecurity news.");
+    } finally {
+      setNewsLoading(false);
+    }
+  }, [newsSearch, newsCategory, newsData.page]);
+
   // Debounce search input
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -144,6 +172,14 @@ function App() {
     }, 0);
     return () => clearTimeout(timer);
   }, [activePage, loadExplorer]);
+
+  useEffect(() => {
+    if (activePage !== "Cybersecurity News") return undefined;
+    const timer = setTimeout(() => {
+      void loadNews();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [activePage, loadNews]);
 
   // Poll sync status while a background sync is running
   useEffect(() => {
@@ -211,6 +247,22 @@ function App() {
     }
   };
 
+  const handleRefreshNews = async () => {
+    setNewsLoading(true);
+    setNewsRefreshMessage(null);
+    try {
+      const result = await refreshNews();
+      setNewsRefreshMessage(
+        `News refresh complete: ${result.collected} new articles; ${result.failed.length} sources failed.`
+      );
+      await loadNews();
+    } catch (err) {
+      setNewsError(err.message || "Failed to refresh cybersecurity news.");
+    } finally {
+      setNewsLoading(false);
+    }
+  };
+
   const handleSaveConfig = async (e) => {
     e.preventDefault();
     if (!configForm) return;
@@ -267,7 +319,7 @@ function App() {
 
         <div className="nav-label">MONITORING</div>
 
-        {["Dashboard", "Vulnerabilities", "Analytics", "Sources"].map((item) => (
+        {["Dashboard", "Vulnerabilities", "Cybersecurity News", "Analytics", "Sources"].map((item) => (
           <button
             key={item}
             className={`nav-item ${activePage === item ? "active" : ""}`}
@@ -280,6 +332,8 @@ function App() {
                 ? "◈"
                 : item === "Analytics"
                 ? "▥"
+                : item === "Cybersecurity News"
+                ? "◫"
                 : "◎"}
             </span>
             {item}
@@ -719,6 +773,110 @@ function App() {
                 onPageChange: (nextPage) => setPage(nextPage),
               }}
             />
+          </section>
+        )}
+
+        {activePage === "Cybersecurity News" && (
+          <section className="news-page">
+            <div className="page-intro">
+              <div>
+                <h2>Cybersecurity News</h2>
+                <p>Brief updates from verified RSS and Atom feeds, with direct links to publishers.</p>
+              </div>
+              <button
+                className="primary-button"
+                onClick={handleRefreshNews}
+                disabled={newsLoading}
+              >
+                {newsLoading ? "↻ Refreshing..." : "↻ Refresh News"}
+              </button>
+            </div>
+
+            {newsRefreshMessage && <div className="info-inline">{newsRefreshMessage}</div>}
+            {newsError && <div className="error-inline">{newsError}</div>}
+
+            <div className="news-toolbar">
+              <input
+                type="search"
+                value={newsSearch}
+                onChange={(e) => {
+                  setNewsSearch(e.target.value);
+                  setNewsData((prev) => ({ ...prev, page: 1 }));
+                }}
+                placeholder="Search headlines or publishers..."
+                aria-label="Search cybersecurity news"
+              />
+              <select
+                value={newsCategory}
+                onChange={(e) => {
+                  setNewsCategory(e.target.value);
+                  setNewsData((prev) => ({ ...prev, page: 1 }));
+                }}
+                aria-label="Filter news category"
+              >
+                {[
+                  "All",
+                  "General Cybersecurity",
+                  "Vulnerabilities",
+                  "Malware and Ransomware",
+                  "Data Breaches",
+                  "Phishing and Scams",
+                  "Cyberattacks",
+                  "Security Research",
+                  "Enterprise Security",
+                ].map((category) => (
+                  <option key={category} value={category}>{category}</option>
+                ))}
+              </select>
+            </div>
+
+            {newsLoading ? (
+              <div className="panel loading-panel">Loading cybersecurity news...</div>
+            ) : newsData.items.length === 0 ? (
+              <div className="panel loading-panel">
+                No news articles are currently stored. Use Refresh News to collect verified feeds.
+              </div>
+            ) : (
+              <>
+                <div className="news-grid">
+                  {newsData.items.map((article) => (
+                    <article className="news-card" key={article.id}>
+                      <div className="news-card-meta">
+                        <span className="news-category">{article.category}</span>
+                        <span>{article.publisher}</span>
+                      </div>
+                      <h3>{article.title}</h3>
+                      <p>{article.summary || article.description}</p>
+                      <div className="news-card-footer">
+                        <span>
+                          {article.published_at
+                            ? formatDisplayDate(article.published_at)
+                            : "Publication date unavailable"}
+                        </span>
+                        <a href={article.url} target="_blank" rel="noreferrer">
+                          Read original →
+                        </a>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+                <div className="pagination">
+                  <button
+                    disabled={newsData.page <= 1}
+                    onClick={() => setNewsData((prev) => ({ ...prev, page: prev.page - 1 }))}
+                  >
+                    Previous
+                  </button>
+                  <span>Page {newsData.page} of {newsData.total_pages}</span>
+                  <button
+                    disabled={newsData.page >= newsData.total_pages}
+                    onClick={() => setNewsData((prev) => ({ ...prev, page: prev.page + 1 }))}
+                  >
+                    Next
+                  </button>
+                </div>
+              </>
+            )}
           </section>
         )}
 

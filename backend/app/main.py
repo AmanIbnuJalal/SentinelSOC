@@ -19,6 +19,7 @@ from app.models import (  # noqa: F401
 )
 from app.routes.dashboard import router as dashboard_router
 from app.routes.indicators import router as indicators_router
+from app.routes.news import router as news_router
 from app.routes.sync import router as sync_router
 from app.routes.vulnerabilities import router as vulnerabilities_router
 from app.services.sync_manager import start_scheduler, stop_scheduler
@@ -73,6 +74,7 @@ app.include_router(indicators_router)
 app.include_router(dashboard_router)
 app.include_router(vulnerabilities_router)
 app.include_router(sync_router)
+app.include_router(news_router)
 
 
 @app.get("/")

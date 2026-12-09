@@ -66,3 +66,17 @@ export function updatePrioritizationConfig(config) {
     body: JSON.stringify(config),
   });
 }
+
+export function fetchNews(params = {}) {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([key, val]) => {
+    if (val !== undefined && val !== null && val !== "") {
+      qs.set(key, String(val));
+    }
+  });
+  return request(`/api/news/?${qs.toString()}`);
+}
+
+export function refreshNews() {
+  return request("/api/news/refresh", { method: "POST" });
+}

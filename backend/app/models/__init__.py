@@ -1,4 +1,5 @@
 from app.models.indicator import Indicator
+from app.models.news import NewsArticle
 from app.models.vulnerability import (
     AffectedProduct,
     PrioritizationConfig,
@@ -10,6 +11,7 @@ from app.models.vulnerability import (
 
 __all__ = [
     "Indicator",
+    "NewsArticle",
     "Vulnerability",
     "AffectedProduct",
     "VulnerabilityReference",
