@@ -12,6 +12,9 @@ import {
   createAssistantConversation,
   sendAssistantMessage,
   clearAssistantConversation,
+  fetchAssets,
+  createAsset,
+  fetchAssetMatches,
   triggerSync,
   updatePrioritizationConfig,
 } from "./api";
@@ -90,6 +93,20 @@ function App() {
   const [configForm, setConfigForm] = useState(null);
   const [configSaving, setConfigSaving] = useState(false);
   const [configMessage, setConfigMessage] = useState(null);
+
+  const [assets, setAssets] = useState([]);
+  const [assetMatches, setAssetMatches] = useState(null);
+  const [assetForm, setAssetForm] = useState({
+    name: "",
+    vendor: "",
+    product: "",
+    product_version: "",
+    environment: "",
+    internet_facing: false,
+    criticality: "medium",
+    notes: "",
+  });
+  const [assetMessage, setAssetMessage] = useState(null);
 
   const loadSummary = useCallback(async () => {
     try {
@@ -196,6 +213,18 @@ function App() {
     }, 0);
     return () => clearTimeout(timer);
   }, [activePage, loadNews]);
+
+  useEffect(() => {
+    if (activePage !== "Assets") return undefined;
+    void (async () => {
+      try {
+        setAssets((await fetchAssets()).items);
+      } catch (err) {
+        setAssetMessage(err.message || "Failed to load assets.");
+      }
+    })();
+    return undefined;
+  }, [activePage]);
 
   // Poll sync status while a background sync is running
   useEffect(() => {
@@ -340,6 +369,22 @@ function App() {
     }
   };
 
+  const handleCreateAsset = async (event) => {
+    event.preventDefault();
+    setAssetMessage(null);
+    try {
+      await createAsset(assetForm);
+      setAssetForm({
+        name: "", vendor: "", product: "", product_version: "",
+        environment: "", internet_facing: false, criticality: "medium", notes: "",
+      });
+      setAssetMessage("Asset registered.");
+      setAssets((await fetchAssets()).items);
+    } catch (err) {
+      setAssetMessage(err.message || "Failed to register asset.");
+    }
+  };
+
   const handleSaveConfig = async (e) => {
     e.preventDefault();
     if (!configForm) return;
@@ -396,7 +441,7 @@ function App() {
 
         <div className="nav-label">MONITORING</div>
 
-        {["Dashboard", "Vulnerabilities", "Cybersecurity News", "AI Cybersecurity Assistant", "Analytics", "Sources"].map((item) => (
+        {["Dashboard", "Vulnerabilities", "Cybersecurity News", "AI Cybersecurity Assistant", "Assets", "Analytics", "Sources"].map((item) => (
           <button
             key={item}
             className={`nav-item ${activePage === item ? "active" : ""}`}
@@ -413,6 +458,8 @@ function App() {
                 ? "◫"
                 : item === "AI Cybersecurity Assistant"
                 ? "✦"
+                : item === "Assets"
+                ? "▣"
                 : "◎"}
             </span>
             {item}
@@ -1167,6 +1214,107 @@ function App() {
               ) : null}
             </article>
           </div>
+        )}
+
+        {activePage === "Assets" && (
+          <section className="assets-page">
+            <div className="page-intro">
+              <div>
+                <h2>Asset Inventory</h2>
+                <p>Register systems for uncertain vendor/product matching and exposure context.</p>
+              </div>
+            </div>
+            <div className="asset-layout">
+              <form className="asset-form panel" onSubmit={handleCreateAsset}>
+                <h3>Register asset</h3>
+                {[
+                  ["name", "Asset name", "text"],
+                  ["vendor", "Vendor", "text"],
+                  ["product", "Product", "text"],
+                  ["product_version", "Product version", "text"],
+                  ["environment", "Environment or purpose", "text"],
+                ].map(([key, label, type]) => (
+                  <label key={key}>
+                    <span>{label}</span>
+                    <input
+                      type={type}
+                      value={assetForm[key]}
+                      onChange={(event) => setAssetForm((prev) => ({ ...prev, [key]: event.target.value }))}
+                    />
+                  </label>
+                ))}
+                <label>
+                  <span>Internet-facing</span>
+                  <input
+                    type="checkbox"
+                    checked={assetForm.internet_facing}
+                    onChange={(event) => setAssetForm((prev) => ({ ...prev, internet_facing: event.target.checked }))}
+                  />
+                </label>
+                <label>
+                  <span>Criticality</span>
+                  <select
+                    value={assetForm.criticality}
+                    onChange={(event) => setAssetForm((prev) => ({ ...prev, criticality: event.target.value }))}
+                  >
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="critical">Critical</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Notes</span>
+                  <textarea
+                    value={assetForm.notes}
+                    onChange={(event) => setAssetForm((prev) => ({ ...prev, notes: event.target.value }))}
+                    maxLength={2000}
+                  />
+                </label>
+                {assetMessage && <div className="config-feedback">{assetMessage}</div>}
+                <button className="primary-button" type="submit">Register asset</button>
+              </form>
+
+              <div className="asset-list panel">
+                <h3>Registered assets</h3>
+                {assets.length === 0 ? (
+                  <div className="empty">No assets registered.</div>
+                ) : assets.map((asset) => (
+                  <button
+                    className="asset-row"
+                    key={asset.id}
+                    onClick={async () => {
+                      try {
+                        setAssetMatches(await fetchAssetMatches(asset.id));
+                      } catch (err) {
+                        setAssetMessage(err.message || "Failed to load asset matches.");
+                      }
+                    }}
+                  >
+                    <strong>{asset.name}</strong>
+                    <span>{[asset.vendor, asset.product, asset.product_version].filter(Boolean).join(" • ") || "Vendor/product unspecified"}</span>
+                    <small>{asset.internet_facing ? "Internet-facing" : "Internal"} • {asset.criticality}</small>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {assetMatches && (
+              <div className="panel asset-matches">
+                <h3>Potential CVE matches — {assetMatches.asset.name}</h3>
+                {assetMatches.matches.length === 0 ? (
+                  <div className="empty">No uncertain or confirmed name matches found.</div>
+                ) : assetMatches.matches.map((match) => (
+                  <div className="asset-match" key={match.cve_id}>
+                    <strong>{match.cve_id}</strong>
+                    <span>{match.title || "Title unavailable"}</span>
+                    <small>{match.priority_level} • CVSS {match.cvss_score ?? "N/A"} • EPSS {match.epss_score ?? "N/A"} • KEV {match.is_kev ? "Yes" : "No"}</small>
+                    <p>{match.match_status}. {match.version_status}. Asset context: {match.asset_context}.</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         )}
 
         {activePage === "Analytics" && (

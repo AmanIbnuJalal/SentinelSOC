@@ -108,3 +108,22 @@ export function clearAssistantConversation(conversationId) {
     method: "DELETE",
   });
 }
+
+export function fetchAssets() {
+  return request("/api/assets/");
+}
+
+export function createAsset(asset) {
+  return request("/api/assets/", {
+    method: "POST",
+    body: JSON.stringify(asset),
+  });
+}
+
+export function fetchAssetMatches(assetId) {
+  return request(`/api/assets/${assetId}/matches`);
+}
+
+export function fetchEpssHistory(cveId) {
+  return request(`/api/assets/epss/${encodeURIComponent(cveId)}/history`);
+}

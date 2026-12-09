@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models.vulnerability import Vulnerability
+from app.models.epss_snapshot import EpssSnapshot
 from app.services.correlator import (
     mark_sync_error,
     mark_sync_started,
@@ -120,6 +121,19 @@ async def sync_first_epss(db: Session, *, only_missing_or_stale: bool = False) -
                 vuln.epss_date = _parse_date(item.get("date"))
                 vuln.epss_updated_at = now_utc
                 vuln.has_epss = epss_val is not None
+                score_date = _parse_date(item.get("date"))
+                if epss_val is not None and score_date is not None:
+                    snapshot = db.query(EpssSnapshot).filter(
+                        EpssSnapshot.vulnerability_id == vuln.id,
+                        EpssSnapshot.score_date == score_date,
+                    ).first()
+                    if snapshot is None:
+                        db.add(EpssSnapshot(
+                            vulnerability_id=vuln.id,
+                            score_date=score_date,
+                            epss_score=epss_val,
+                            epss_percentile=pct_val,
+                        ))
                 if epss_val is not None:
                     vuln.sources_present = merge_source_tags(vuln.sources_present, "FIRST_EPSS")
                 apply_priority_to_vulnerability(vuln, thresholds)

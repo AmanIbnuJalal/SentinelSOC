@@ -2125,3 +2125,92 @@ tbody tr:hover {
     grid-template-columns: 1fr;
   }
 }
+
+.asset-layout {
+  display: grid;
+  grid-template-columns: 420px 1fr;
+  gap: 12px;
+}
+
+.asset-form,
+.asset-list,
+.asset-matches {
+  padding: 16px;
+}
+
+.asset-form h3,
+.asset-list h3,
+.asset-matches h3 {
+  margin: 0 0 12px;
+  font-size: 12px;
+}
+
+.asset-form label {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: #8290a1;
+  font-size: 9px;
+}
+
+.asset-form input,
+.asset-form textarea,
+.asset-form select {
+  border: 1px solid #26313d;
+  background: #090e14;
+  color: #d5deea;
+  border-radius: 5px;
+  padding: 7px 8px;
+  font-size: 10px;
+}
+
+.asset-form textarea {
+  min-height: 70px;
+  resize: vertical;
+}
+
+.asset-row,
+.asset-match {
+  width: 100%;
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  border: 1px solid #1b2530;
+  background: #0a1017;
+  border-radius: 6px;
+  padding: 10px;
+  margin-bottom: 8px;
+  color: #8795a7;
+}
+
+.asset-row strong,
+.asset-match strong {
+  color: #d2dde9;
+  font-size: 10px;
+}
+
+.asset-row span,
+.asset-row small,
+.asset-match span,
+.asset-match small,
+.asset-match p {
+  color: #7b8999;
+  font-size: 9px;
+}
+
+.asset-match p {
+  line-height: 1.5;
+  margin: 4px 0 0;
+}
+
+.asset-matches {
+  margin-top: 12px;
+}
+
+@media (max-width: 900px) {
+  .asset-layout {
+    grid-template-columns: 1fr;
+  }
+}
