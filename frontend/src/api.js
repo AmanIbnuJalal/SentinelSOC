@@ -98,6 +98,10 @@ export function fetchAssistantConversation(conversationId) {
   return request(`/api/assistant/conversations/${conversationId}`);
 }
 
+export function listAssistantConversations() {
+  return request("/api/assistant/conversations");
+}
+
 export function sendAssistantMessage(conversationId, content) {
   return request(`/api/assistant/conversations/${conversationId}/messages`, {
     method: "POST",
@@ -120,6 +124,21 @@ export function createAsset(asset) {
     method: "POST",
     body: JSON.stringify(asset),
   });
+}
+
+export function updateAsset(assetId, asset) {
+  return request(`/api/assets/${assetId}`, {
+    method: "PUT",
+    body: JSON.stringify(asset),
+  });
+}
+
+export function deleteAsset(assetId) {
+  return request(`/api/assets/${assetId}`, { method: "DELETE" });
+}
+
+export function fetchAsset(assetId) {
+  return request(`/api/assets/${assetId}`);
 }
 
 export function fetchAssetMatches(assetId) {

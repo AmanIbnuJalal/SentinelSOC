@@ -21,5 +21,6 @@ class Asset(Base):
     internet_facing = Column(Boolean, default=False, nullable=False)
     criticality = Column(String(32), default="medium", nullable=False)
     notes = Column(Text, nullable=True)
+    owner_username = Column(String(255), nullable=False, default="", index=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)

@@ -60,6 +60,13 @@ class Settings(BaseSettings):
             return None
         return v.strip() if isinstance(v, str) else v
 
+    @field_validator("LLM_API_URL", "LLM_API_KEY", mode="before")
+    @classmethod
+    def normalize_llm_settings(cls, value: str | None) -> str | None:
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
     def get_cors_origins(self) -> list[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
 

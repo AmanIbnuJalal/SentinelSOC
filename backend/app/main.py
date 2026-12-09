@@ -56,6 +56,17 @@ def _ensure_sqlite_columns() -> None:
         cols = {row[1] for row in conn.execute(text("PRAGMA table_info(news_articles)")).fetchall()}
         if "image_url" not in cols:
             conn.execute(text("ALTER TABLE news_articles ADD COLUMN image_url VARCHAR(2000)"))
+        asset_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(assets)")).fetchall()}
+        if "owner_username" not in asset_cols:
+            conn.execute(text("ALTER TABLE assets ADD COLUMN owner_username VARCHAR(255) NOT NULL DEFAULT ''"))
+        if settings.ADMIN_USERNAME:
+            conn.execute(
+                text("UPDATE assets SET owner_username = :username WHERE owner_username = ''"),
+                {"username": settings.ADMIN_USERNAME},
+            )
+        assistant_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(chat_messages)")).fetchall()}
+        if "generation_mode" not in assistant_cols:
+            conn.execute(text("ALTER TABLE chat_messages ADD COLUMN generation_mode VARCHAR(32)"))
 
 
 _ensure_sqlite_columns()

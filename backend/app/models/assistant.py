@@ -40,6 +40,7 @@ class ChatMessage(Base):
     role = Column(String(16), nullable=False)
     content = Column(Text, nullable=False)
     references_json = Column(Text, nullable=True)
+    generation_mode = Column(String(32), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     conversation = relationship("ChatConversation", back_populates="messages")

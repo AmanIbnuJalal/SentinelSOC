@@ -1997,7 +1997,8 @@ tbody tr:hover {
   gap: 6px;
 }
 
-.chat-references a {
+.chat-references a,
+.chat-references span {
   color: #70baf0;
   border: 1px solid #24313e;
   background: #0b1118;
@@ -2183,6 +2184,33 @@ tbody tr:hover {
   padding: 10px;
   margin-bottom: 8px;
   color: #8795a7;
+}
+
+.asset-row-wrap {
+  border: 1px solid #1b2530;
+  background: #0a1017;
+  border-radius: 6px;
+  margin-bottom: 8px;
+}
+
+.asset-row-wrap .asset-row {
+  border: 0;
+  margin: 0;
+}
+
+.asset-row-actions {
+  display: flex;
+  gap: 7px;
+  padding: 0 10px 9px;
+}
+
+.asset-row-actions button {
+  border: 1px solid #26313d;
+  background: #101720;
+  color: #9ba8b8;
+  border-radius: 4px;
+  padding: 5px 8px;
+  font-size: 8px;
 }
 
 .asset-row strong,

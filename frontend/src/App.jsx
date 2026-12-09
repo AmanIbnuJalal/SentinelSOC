@@ -10,10 +10,15 @@ import {
   fetchNewsDetail,
   refreshNews,
   createAssistantConversation,
+  listAssistantConversations,
+  fetchAssistantConversation,
   sendAssistantMessage,
   clearAssistantConversation,
   fetchAssets,
   createAsset,
+  updateAsset,
+  deleteAsset,
+  fetchAsset,
   fetchAssetMatches,
   adminLogin,
   triggerSync,
@@ -85,6 +90,7 @@ function App() {
   // AI assistant state
   const [assistantMode, setAssistantMode] = useState("ask");
   const [assistantConversationId, setAssistantConversationId] = useState(null);
+  const [assistantConversations, setAssistantConversations] = useState([]);
   const [assistantMessages, setAssistantMessages] = useState([]);
   const [assistantInput, setAssistantInput] = useState("");
   const [assistantLoading, setAssistantLoading] = useState(false);
@@ -97,6 +103,8 @@ function App() {
 
   const [assets, setAssets] = useState([]);
   const [assetMatches, setAssetMatches] = useState(null);
+  const [selectedAsset, setSelectedAsset] = useState(null);
+  const [editingAssetId, setEditingAssetId] = useState(null);
   const [assetForm, setAssetForm] = useState({
     name: "",
     vendor: "",
@@ -230,6 +238,14 @@ function App() {
     return undefined;
   }, [activePage]);
 
+  useEffect(() => {
+    if (activePage !== "AI Cybersecurity Assistant") return undefined;
+    void listAssistantConversations()
+      .then((data) => setAssistantConversations(data.items))
+      .catch((err) => setAssistantError(err.message || "Failed to load chat history."));
+    return undefined;
+  }, [activePage]);
+
   // Poll sync status while a background sync is running
   useEffect(() => {
     if (!syncOverview?.is_syncing) return;
@@ -285,6 +301,11 @@ function App() {
   };
 
   const handleTriggerSync = async (source = "all") => {
+    if (!adminSession) {
+      setSyncActionMessage("Administrator login is required to synchronize sources.");
+      setActivePage("Admin");
+      return;
+    }
     setSyncActionMessage(null);
     try {
       const res = await triggerSync(source);
@@ -297,6 +318,11 @@ function App() {
   };
 
   const handleRefreshNews = async () => {
+    if (!adminSession) {
+      setNewsError("Administrator login is required to refresh news sources.");
+      setActivePage("Admin");
+      return;
+    }
     setNewsLoading(true);
     setNewsRefreshMessage(null);
     try {
@@ -328,8 +354,46 @@ function App() {
     try {
       const conversation = await createAssistantConversation(mode);
       setAssistantConversationId(conversation.id);
+      setAssistantConversations((prev) => [
+        { id: conversation.id, mode, message_count: 0 },
+        ...prev,
+      ]);
     } catch (err) {
       setAssistantError(err.message || "Failed to start assistant conversation.");
+    } finally {
+      setAssistantLoading(false);
+    }
+  };
+
+  const handleNewAssistantConversation = async () => {
+    setAssistantLoading(true);
+    setAssistantError(null);
+    setAssistantMessages([]);
+    try {
+      const conversation = await createAssistantConversation(assistantMode);
+      setAssistantConversationId(conversation.id);
+      setAssistantConversations((prev) => [
+        { id: conversation.id, mode: assistantMode, message_count: 0 },
+        ...prev.filter((item) => item.id !== conversation.id),
+      ]);
+    } catch (err) {
+      setAssistantError(err.message || "Failed to start a new conversation.");
+    } finally {
+      setAssistantLoading(false);
+    }
+  };
+
+  const handleOpenAssistantConversation = async (conversationId) => {
+    if (!conversationId) return;
+    setAssistantLoading(true);
+    setAssistantError(null);
+    try {
+      const conversation = await fetchAssistantConversation(conversationId);
+      setAssistantConversationId(conversation.id);
+      setAssistantMode(conversation.mode);
+      setAssistantMessages(conversation.messages);
+    } catch (err) {
+      setAssistantError(err.message || "Failed to load conversation history.");
     } finally {
       setAssistantLoading(false);
     }
@@ -349,6 +413,7 @@ function App() {
       const conversationId = await ensureAssistantConversation();
       const reply = await sendAssistantMessage(conversationId, content);
       setAssistantMessages((prev) => [...prev, reply]);
+      setAssistantConversations((await listAssistantConversations()).items);
     } catch (err) {
       setAssistantError(err.message || "Assistant request failed.");
     } finally {
@@ -377,15 +442,50 @@ function App() {
     event.preventDefault();
     setAssetMessage(null);
     try {
-      await createAsset(assetForm);
+      if (editingAssetId) {
+        await updateAsset(editingAssetId, assetForm);
+        setAssetMessage("Asset updated.");
+      } else {
+        await createAsset(assetForm);
+        setAssetMessage("Asset registered.");
+      }
+      setEditingAssetId(null);
       setAssetForm({
         name: "", vendor: "", product: "", product_version: "",
         environment: "", internet_facing: false, criticality: "medium", notes: "",
       });
-      setAssetMessage("Asset registered.");
       setAssets((await fetchAssets()).items);
     } catch (err) {
       setAssetMessage(err.message || "Failed to register asset.");
+    }
+  };
+
+  const handleEditAsset = (asset) => {
+    setEditingAssetId(asset.id);
+    setAssetForm({
+      name: asset.name || "",
+      vendor: asset.vendor || "",
+      product: asset.product || "",
+      product_version: asset.product_version || "",
+      environment: asset.environment || "",
+      internet_facing: Boolean(asset.internet_facing),
+      criticality: asset.criticality || "medium",
+      notes: asset.notes || "",
+    });
+    setAssetMessage(`Editing ${asset.name}.`);
+  };
+
+  const handleDeleteAsset = async (asset) => {
+    if (!window.confirm(`Delete asset "${asset.name}"?`)) return;
+    try {
+      await deleteAsset(asset.id);
+      setAssets((prev) => prev.filter((item) => item.id !== asset.id));
+      setSelectedAsset(null);
+      setAssetMatches(null);
+      if (editingAssetId === asset.id) setEditingAssetId(null);
+      setAssetMessage("Asset deleted.");
+    } catch (err) {
+      setAssetMessage(err.message || "Failed to delete asset.");
     }
   };
 
@@ -932,7 +1032,8 @@ function App() {
               <button
                 className="primary-button"
                 onClick={handleRefreshNews}
-                disabled={newsLoading}
+                disabled={newsLoading || !adminSession}
+                title={!adminSession ? "Administrator login required" : undefined}
               >
                 {newsLoading ? "↻ Refreshing..." : "↻ Refresh News"}
               </button>
@@ -1062,13 +1163,38 @@ function App() {
                 <h2>AI Cybersecurity Assistant</h2>
                 <p>Choose a specialized mode for platform help, vulnerability intelligence or scam analysis.</p>
               </div>
-              <button
-                className="secondary-button"
-                onClick={handleClearAssistant}
-                disabled={assistantLoading}
+              <div className="assistant-history-actions">
+                <button
+                  className="secondary-button"
+                  onClick={handleNewAssistantConversation}
+                  disabled={assistantLoading}
+                >
+                  New conversation
+                </button>
+                <button
+                  className="secondary-button"
+                  onClick={handleClearAssistant}
+                  disabled={assistantLoading}
+                >
+                  Clear conversation
+                </button>
+              </div>
+            </div>
+
+            <div className="assistant-history-picker">
+              <label htmlFor="assistant-history">Conversation history</label>
+              <select
+                id="assistant-history"
+                value={assistantConversationId || ""}
+                onChange={(event) => void handleOpenAssistantConversation(Number(event.target.value))}
               >
-                Clear conversation
-              </button>
+                <option value="">Select a saved conversation</option>
+                {assistantConversations.map((conversation) => (
+                  <option key={conversation.id} value={conversation.id}>
+                    {conversation.mode} • conversation {conversation.id} • {conversation.message_count ?? 0} messages
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="assistant-mode-tabs">
@@ -1126,6 +1252,17 @@ function App() {
                     <div className="chat-message-content">{message.content}</div>
                     {message.role === "assistant" && (
                       <div className="chat-actions">
+                        <span className={`generation-badge ${message.generation_mode || "legacy"}`}>
+                          {message.generation_mode === "llm"
+                            ? message.references?.length
+                              ? "AI-generated • retrieved evidence below"
+                              : "AI-generated explanation"
+                            : message.generation_mode === "database"
+                            ? "Verified database data • not AI-generated"
+                            : message.generation_mode === "offline_rule"
+                            ? "Offline safety fallback • not AI-generated"
+                            : "Previous response • generation source unavailable"}
+                        </span>
                         <button
                           onClick={() => navigator.clipboard?.writeText(message.content)}
                           title="Copy response"
@@ -1134,15 +1271,21 @@ function App() {
                         </button>
                         {message.references?.length > 0 && (
                           <div className="chat-references">
-                            {message.references.slice(0, 8).map((reference) => (
-                              <a
-                                key={reference.url}
-                                href={reference.url}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
-                                {reference.title || reference.url}
-                              </a>
+                            {message.references.slice(0, 8).map((reference, index) => (
+                              reference.url ? (
+                                <a
+                                  key={reference.url}
+                                  href={reference.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  {reference.title || reference.url}
+                                </a>
+                              ) : (
+                                <span key={`${reference.title}-${index}`}>
+                                  {reference.title}
+                                </span>
+                              )
                             ))}
                           </div>
                         )}
@@ -1246,7 +1389,7 @@ function App() {
             </div>
             <div className="asset-layout">
               <form className="asset-form panel" onSubmit={handleCreateAsset}>
-                <h3>Register asset</h3>
+                <h3>{editingAssetId ? "Edit asset" : "Register asset"}</h3>
                 {[
                   ["name", "Asset name", "text"],
                   ["vendor", "Vendor", "text"],
@@ -1292,7 +1435,25 @@ function App() {
                   />
                 </label>
                 {assetMessage && <div className="config-feedback">{assetMessage}</div>}
-                <button className="primary-button" type="submit">Register asset</button>
+                <button className="primary-button" type="submit">
+                  {editingAssetId ? "Save changes" : "Register asset"}
+                </button>
+                {editingAssetId && (
+                  <button
+                    className="secondary-button"
+                    type="button"
+                    onClick={() => {
+                      setEditingAssetId(null);
+                      setAssetForm({
+                        name: "", vendor: "", product: "", product_version: "",
+                        environment: "", internet_facing: false, criticality: "medium", notes: "",
+                      });
+                      setAssetMessage(null);
+                    }}
+                  >
+                    Cancel edit
+                  </button>
+                )}
               </form>
 
               <div className="asset-list panel">
@@ -1300,24 +1461,42 @@ function App() {
                 {assets.length === 0 ? (
                   <div className="empty">No assets registered.</div>
                 ) : assets.map((asset) => (
-                  <button
-                    className="asset-row"
-                    key={asset.id}
-                    onClick={async () => {
-                      try {
-                        setAssetMatches(await fetchAssetMatches(asset.id));
-                      } catch (err) {
-                        setAssetMessage(err.message || "Failed to load asset matches.");
-                      }
-                    }}
-                  >
-                    <strong>{asset.name}</strong>
-                    <span>{[asset.vendor, asset.product, asset.product_version].filter(Boolean).join(" • ") || "Vendor/product unspecified"}</span>
-                    <small>{asset.internet_facing ? "Internet-facing" : "Internal"} • {asset.criticality}</small>
-                  </button>
+                  <div className="asset-row-wrap" key={asset.id}>
+                    <button
+                      className="asset-row"
+                      onClick={async () => {
+                        try {
+                          const detail = await fetchAsset(asset.id);
+                          setSelectedAsset(detail);
+                          setAssetMatches(await fetchAssetMatches(asset.id));
+                        } catch (err) {
+                          setAssetMessage(err.message || "Failed to load asset details.");
+                        }
+                      }}
+                    >
+                      <strong>{asset.name}</strong>
+                      <span>{[asset.vendor, asset.product, asset.product_version].filter(Boolean).join(" • ") || "Vendor/product unspecified"}</span>
+                      <small>{asset.internet_facing ? "Internet-facing" : "Internal"} • {asset.criticality}</small>
+                    </button>
+                    <div className="asset-row-actions">
+                      <button onClick={() => handleEditAsset(asset)}>Edit</button>
+                      <button onClick={() => handleDeleteAsset(asset)}>Delete</button>
+                    </div>
+                  </div>
                 ))}
               </div>
             </div>
+
+            {selectedAsset && (
+              <div className="panel asset-matches">
+                <h3>Asset details — {selectedAsset.name}</h3>
+                <p>
+                  Vendor: {selectedAsset.vendor || "Not set"} • Product: {selectedAsset.product || "Not set"} •
+                  Version: {selectedAsset.product_version || "Not verified"} • Environment: {selectedAsset.environment || "Not set"} •
+                  Notes: {selectedAsset.notes || "None"}
+                </p>
+              </div>
+            )}
 
             {assetMatches && (
               <div className="panel asset-matches">
@@ -1329,7 +1508,8 @@ function App() {
                     <strong>{match.cve_id}</strong>
                     <span>{match.title || "Title unavailable"}</span>
                     <small>{match.priority_level} • CVSS {match.cvss_score ?? "N/A"} • EPSS {match.epss_score ?? "N/A"} • KEV {match.is_kev ? "Yes" : "No"}</small>
-                    <p>{match.match_status}. {match.version_status}. Asset context: {match.asset_context}.</p>
+                    <p>{match.match_status}. Evidence: {match.matched_vendor} / {match.matched_product}. {match.version_status}. Asset context: {match.asset_context}.</p>
+                    <p>Separate contextual recommendation: {match.contextual_urgency}. Official CVSS, EPSS and SentinelSOC priority remain unchanged.</p>
                   </div>
                 ))}
               </div>

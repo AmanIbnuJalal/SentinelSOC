@@ -11,6 +11,10 @@ from app.services.auth_service import require_admin
 router = APIRouter(prefix="/api/assets", tags=["Asset Inventory"])
 
 
+def _normalize_name(value: str) -> str:
+    return "".join(char for char in value.lower() if char.isalnum())
+
+
 class AssetCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     vendor: str | None = Field(default=None, max_length=255)
@@ -39,21 +43,46 @@ def _serialize_asset(asset: Asset) -> dict:
 
 
 @router.get("/")
-def list_assets(db: Session = Depends(get_db)):
-    return {"items": [_serialize_asset(asset) for asset in db.query(Asset).order_by(Asset.updated_at.desc()).all()]}
+def list_assets(
+    db: Session = Depends(get_db),
+    admin: dict = Depends(require_admin),
+):
+    assets = (
+        db.query(Asset)
+        .filter(Asset.owner_username == admin["sub"])
+        .order_by(Asset.updated_at.desc())
+        .all()
+    )
+    return {"items": [_serialize_asset(asset) for asset in assets]}
+
+
+def _owned_asset_or_404(db: Session, asset_id: int, owner_username: str) -> Asset:
+    asset = (
+        db.query(Asset)
+        .filter(Asset.id == asset_id, Asset.owner_username == owner_username)
+        .first()
+    )
+    if not asset:
+        raise HTTPException(status_code=404, detail="Asset not found.")
+    return asset
+
+
+def _validate_criticality(value: str) -> str:
+    criticality = value.strip().lower()
+    if criticality not in {"low", "medium", "high", "critical"}:
+        raise HTTPException(status_code=400, detail="Criticality must be low, medium, high or critical.")
+    return criticality
 
 
 @router.post("/")
 def create_asset(
     payload: AssetCreate,
     db: Session = Depends(get_db),
-    _admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin),
 ):
-    criticality = payload.criticality.strip().lower()
-    if criticality not in {"low", "medium", "high", "critical"}:
-        raise HTTPException(status_code=400, detail="Criticality must be low, medium, high or critical.")
     asset_data = payload.model_dump()
-    asset_data["criticality"] = criticality
+    asset_data["criticality"] = _validate_criticality(payload.criticality)
+    asset_data["owner_username"] = admin["sub"]
     asset = Asset(**asset_data)
     db.add(asset)
     db.commit()
@@ -61,11 +90,51 @@ def create_asset(
     return _serialize_asset(asset)
 
 
+@router.get("/{asset_id}")
+def get_asset(
+    asset_id: int,
+    db: Session = Depends(get_db),
+    admin: dict = Depends(require_admin),
+):
+    return _serialize_asset(_owned_asset_or_404(db, asset_id, admin["sub"]))
+
+
+@router.put("/{asset_id}")
+def update_asset(
+    asset_id: int,
+    payload: AssetCreate,
+    db: Session = Depends(get_db),
+    admin: dict = Depends(require_admin),
+):
+    asset = _owned_asset_or_404(db, asset_id, admin["sub"])
+    data = payload.model_dump()
+    data["criticality"] = _validate_criticality(payload.criticality)
+    for key, value in data.items():
+        setattr(asset, key, value)
+    db.commit()
+    db.refresh(asset)
+    return _serialize_asset(asset)
+
+
+@router.delete("/{asset_id}")
+def delete_asset(
+    asset_id: int,
+    db: Session = Depends(get_db),
+    admin: dict = Depends(require_admin),
+):
+    asset = _owned_asset_or_404(db, asset_id, admin["sub"])
+    db.delete(asset)
+    db.commit()
+    return {"deleted": True}
+
+
 @router.get("/{asset_id}/matches")
-def get_asset_matches(asset_id: int, db: Session = Depends(get_db)):
-    asset = db.query(Asset).filter(Asset.id == asset_id).first()
-    if not asset:
-        raise HTTPException(status_code=404, detail="Asset not found.")
+def get_asset_matches(
+    asset_id: int,
+    db: Session = Depends(get_db),
+    admin: dict = Depends(require_admin),
+):
+    asset = _owned_asset_or_404(db, asset_id, admin["sub"])
 
     matches = []
     products = db.query(AffectedProduct).join(Vulnerability).all()
@@ -75,12 +144,24 @@ def get_asset_matches(asset_id: int, db: Session = Depends(get_db)):
         product = (asset.product or "").lower().strip()
         if not product:
             continue
-        vendor_match = not vendor or vendor in affected.vendor.lower() or affected.vendor.lower() in vendor
-        product_match = product in affected.product.lower() or affected.product.lower() in product
+        vendor_match = bool(vendor) and _normalize_name(vendor) == _normalize_name(affected.vendor)
+        product_match = bool(product) and _normalize_name(product) == _normalize_name(affected.product)
         if vendor_match and product_match and affected.vulnerability_id not in seen:
             seen.add(affected.vulnerability_id)
             vuln = affected.vulnerability
-            context = "Confirmed vendor/product name match" if vendor_match and product_match else "Uncertain name match"
+            cpe_version = None
+            if affected.cpe_uri:
+                parts = affected.cpe_uri.split(":")
+                if len(parts) > 5 and parts[5] not in {"*", "-"}:
+                    cpe_version = parts[5]
+            version_exact = bool(asset.product_version and cpe_version == asset.product_version)
+            high_exposure = asset.internet_facing and asset.criticality in {"high", "critical"}
+            urgent_signal = vuln.is_kev or (
+                vuln.cvss_score is not None
+                and vuln.cvss_score >= 9.0
+                and vuln.epss_score is not None
+                and vuln.epss_score >= 0.5
+            )
             matches.append({
                 "cve_id": vuln.cve_id,
                 "title": vuln.title,
@@ -88,8 +169,27 @@ def get_asset_matches(asset_id: int, db: Session = Depends(get_db)):
                 "cvss_score": vuln.cvss_score,
                 "epss_score": vuln.epss_score,
                 "is_kev": vuln.is_kev,
-                "match_status": context,
-                "version_status": "Uncertain — product versions are not available or verified against fixed versions",
+                "match_status": "Uncertain name match — verify asset and product identity",
+                "matched_vendor": affected.vendor,
+                "matched_product": affected.product,
+                "cpe_uri": affected.cpe_uri,
+                "version_status": (
+                    "CPE version string matches asset version, but vulnerable range/fixed-version applicability is not verified"
+                    if version_exact
+                    else "Unverified — stored vulnerability record does not confirm this asset version"
+                ),
+                "contextual_urgency": (
+                    "Urgent investigation recommended"
+                    if high_exposure and urgent_signal
+                    else "Expedited investigation recommended"
+                    if high_exposure or urgent_signal
+                    else "Standard investigation"
+                ),
+                "contextual_factors": {
+                    "internet_facing": asset.internet_facing,
+                    "asset_criticality": asset.criticality,
+                    "kev_listed": bool(vuln.is_kev),
+                },
                 "asset_context": (
                     f"{asset.environment or 'unspecified environment'}, "
                     f"{'internet-facing' if asset.internet_facing else 'internal'}, "
@@ -133,10 +233,12 @@ def get_epss_history(cve_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/{asset_id}/graph")
-def get_asset_graph(asset_id: int, db: Session = Depends(get_db)):
-    asset = db.query(Asset).filter(Asset.id == asset_id).first()
-    if not asset:
-        raise HTTPException(status_code=404, detail="Asset not found.")
+def get_asset_graph(
+    asset_id: int,
+    db: Session = Depends(get_db),
+    admin: dict = Depends(require_admin),
+):
+    asset = _owned_asset_or_404(db, asset_id, admin["sub"])
 
     nodes = [{
         "id": f"asset:{asset.id}",
@@ -152,8 +254,8 @@ def get_asset_graph(asset_id: int, db: Session = Depends(get_db)):
         product = (asset.product or "").lower().strip()
         if not product:
             continue
-        vendor_match = not vendor or vendor in affected.vendor.lower() or affected.vendor.lower() in vendor
-        product_match = product in affected.product.lower() or affected.product.lower() in product
+        vendor_match = bool(vendor) and _normalize_name(vendor) == _normalize_name(affected.vendor)
+        product_match = bool(product) and _normalize_name(product) == _normalize_name(affected.product)
         if not (vendor_match and product_match):
             continue
         vuln = affected.vulnerability
