@@ -24,7 +24,7 @@ def get_sync_status(db: Session = Depends(get_db)):
 
 
 @router.post("/sync/trigger")
-def trigger_sync(payload: SyncTriggerRequest | None = None):
+async def trigger_sync(payload: SyncTriggerRequest | None = None):
     source = payload.source if payload else "all"
     allowed = {"all", "nvd", "epss", "kev", "cisa_kev", "first_epss"}
     if source.strip().lower() not in allowed:
