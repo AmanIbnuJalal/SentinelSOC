@@ -80,3 +80,27 @@ export function fetchNews(params = {}) {
 export function refreshNews() {
   return request("/api/news/refresh", { method: "POST" });
 }
+
+export function createAssistantConversation(mode) {
+  return request("/api/assistant/conversations", {
+    method: "POST",
+    body: JSON.stringify({ mode }),
+  });
+}
+
+export function fetchAssistantConversation(conversationId) {
+  return request(`/api/assistant/conversations/${conversationId}`);
+}
+
+export function sendAssistantMessage(conversationId, content) {
+  return request(`/api/assistant/conversations/${conversationId}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ content }),
+  });
+}
+
+export function clearAssistantConversation(conversationId) {
+  return request(`/api/assistant/conversations/${conversationId}`, {
+    method: "DELETE",
+  });
+}

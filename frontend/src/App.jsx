@@ -8,6 +8,9 @@ import {
   lookupCveOnline,
   fetchNews,
   refreshNews,
+  createAssistantConversation,
+  sendAssistantMessage,
+  clearAssistantConversation,
   triggerSync,
   updatePrioritizationConfig,
 } from "./api";
@@ -70,6 +73,14 @@ function App() {
   const [newsSearch, setNewsSearch] = useState("");
   const [newsCategory, setNewsCategory] = useState("All");
   const [newsRefreshMessage, setNewsRefreshMessage] = useState(null);
+
+  // AI assistant state
+  const [assistantMode, setAssistantMode] = useState("ask");
+  const [assistantConversationId, setAssistantConversationId] = useState(null);
+  const [assistantMessages, setAssistantMessages] = useState([]);
+  const [assistantInput, setAssistantInput] = useState("");
+  const [assistantLoading, setAssistantLoading] = useState(false);
+  const [assistantError, setAssistantError] = useState(null);
 
   // Prioritization config editor state
   const [configForm, setConfigForm] = useState(null);
@@ -263,6 +274,67 @@ function App() {
     }
   };
 
+  const ensureAssistantConversation = async () => {
+    if (assistantConversationId) return assistantConversationId;
+    const conversation = await createAssistantConversation(assistantMode);
+    setAssistantConversationId(conversation.id);
+    return conversation.id;
+  };
+
+  const handleAssistantMode = async (mode) => {
+    setAssistantMode(mode);
+    setAssistantMessages([]);
+    setAssistantError(null);
+    setAssistantInput("");
+    setAssistantLoading(true);
+    try {
+      const conversation = await createAssistantConversation(mode);
+      setAssistantConversationId(conversation.id);
+    } catch (err) {
+      setAssistantError(err.message || "Failed to start assistant conversation.");
+    } finally {
+      setAssistantLoading(false);
+    }
+  };
+
+  const handleSendAssistant = async (text) => {
+    const content = (text ?? assistantInput).trim();
+    if (!content) return;
+    setAssistantLoading(true);
+    setAssistantError(null);
+    setAssistantMessages((prev) => [
+      ...prev,
+      { role: "user", content, references: [], created_at: new Date().toISOString() },
+    ]);
+    setAssistantInput("");
+    try {
+      const conversationId = await ensureAssistantConversation();
+      const reply = await sendAssistantMessage(conversationId, content);
+      setAssistantMessages((prev) => [...prev, reply]);
+    } catch (err) {
+      setAssistantError(err.message || "Assistant request failed.");
+    } finally {
+      setAssistantLoading(false);
+    }
+  };
+
+  const handleClearAssistant = async () => {
+    if (!assistantConversationId) {
+      setAssistantMessages([]);
+      return;
+    }
+    setAssistantLoading(true);
+    try {
+      await clearAssistantConversation(assistantConversationId);
+      setAssistantMessages([]);
+      setAssistantError(null);
+    } catch (err) {
+      setAssistantError(err.message || "Failed to clear assistant conversation.");
+    } finally {
+      setAssistantLoading(false);
+    }
+  };
+
   const handleSaveConfig = async (e) => {
     e.preventDefault();
     if (!configForm) return;
@@ -319,7 +391,7 @@ function App() {
 
         <div className="nav-label">MONITORING</div>
 
-        {["Dashboard", "Vulnerabilities", "Cybersecurity News", "Analytics", "Sources"].map((item) => (
+        {["Dashboard", "Vulnerabilities", "Cybersecurity News", "AI Cybersecurity Assistant", "Analytics", "Sources"].map((item) => (
           <button
             key={item}
             className={`nav-item ${activePage === item ? "active" : ""}`}
@@ -334,6 +406,8 @@ function App() {
                 ? "▥"
                 : item === "Cybersecurity News"
                 ? "◫"
+                : item === "AI Cybersecurity Assistant"
+                ? "✦"
                 : "◎"}
             </span>
             {item}
@@ -877,6 +951,130 @@ function App() {
                 </div>
               </>
             )}
+          </section>
+        )}
+
+        {activePage === "AI Cybersecurity Assistant" && (
+          <section className="assistant-page">
+            <div className="page-intro">
+              <div>
+                <h2>AI Cybersecurity Assistant</h2>
+                <p>Choose a specialized mode for platform help, vulnerability intelligence or scam analysis.</p>
+              </div>
+              <button
+                className="secondary-button"
+                onClick={handleClearAssistant}
+                disabled={assistantLoading}
+              >
+                Clear conversation
+              </button>
+            </div>
+
+            <div className="assistant-mode-tabs">
+              {[
+                ["ask", "Ask Cybersecurity"],
+                ["vulnerability", "Vulnerability Intelligence"],
+                ["scam", "Suspicious Message Analyzer"],
+              ].map(([mode, label]) => (
+                <button
+                  key={mode}
+                  className={assistantMode === mode ? "active" : ""}
+                  onClick={() => handleAssistantMode(mode)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {assistantError && <div className="error-inline">{assistantError}</div>}
+
+            <div className="chat-panel">
+              <div className="chat-history">
+                {assistantMessages.length === 0 && (
+                  <div className="chat-empty">
+                    <strong>
+                      {assistantMode === "ask"
+                        ? "Ask about SentinelSOC or cybersecurity concepts"
+                        : assistantMode === "vulnerability"
+                        ? "Investigate a real vulnerability by CVE ID"
+                        : "Paste a suspicious message or interaction"}
+                    </strong>
+                    <div className="suggested-questions">
+                      {(assistantMode === "ask"
+                        ? ["How do I use the dashboard?", "What does EPSS measure?", "How does CISA KEV affect prioritization?"]
+                        : assistantMode === "vulnerability"
+                        ? ["Why is CVE-2024-3400 critical?", "Explain EPSS 0.85", "What remediation is available for this CVE?"]
+                        : ["Analyze this OTP renewal message", "Is this job offer suspicious?", "Review this fake delivery SMS"]
+                      ).map((question) => (
+                        <button key={question} onClick={() => handleSendAssistant(question)}>
+                          {question}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {assistantMessages.map((message, index) => (
+                  <div className={`chat-message ${message.role}`} key={`${message.id || index}-${index}`}>
+                    <div className="chat-message-header">
+                      <strong>{message.role === "user" ? "You" : "SentinelSOC Assistant"}</strong>
+                      {message.created_at && (
+                        <span>{new Date(message.created_at).toLocaleString()}</span>
+                      )}
+                    </div>
+                    <div className="chat-message-content">{message.content}</div>
+                    {message.role === "assistant" && (
+                      <div className="chat-actions">
+                        <button
+                          onClick={() => navigator.clipboard?.writeText(message.content)}
+                          title="Copy response"
+                        >
+                          Copy
+                        </button>
+                        {message.references?.length > 0 && (
+                          <div className="chat-references">
+                            {message.references.slice(0, 8).map((reference) => (
+                              <a
+                                key={reference.url}
+                                href={reference.url}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                {reference.title || reference.url}
+                              </a>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+                {assistantLoading && <div className="chat-loading">Assistant is thinking...</div>}
+              </div>
+
+              <form
+                className="chat-input"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void handleSendAssistant();
+                }}
+              >
+                <textarea
+                  value={assistantInput}
+                  onChange={(event) => setAssistantInput(event.target.value)}
+                  placeholder={
+                    assistantMode === "scam"
+                      ? "Paste the suspicious message here..."
+                      : "Ask a cybersecurity question..."
+                  }
+                  maxLength={4000}
+                  aria-label="Assistant message"
+                />
+                <button type="submit" disabled={assistantLoading || !assistantInput.trim()}>
+                  Send
+                </button>
+              </form>
+            </div>
           </section>
         )}
 

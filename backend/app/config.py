@@ -42,6 +42,11 @@ class Settings(BaseSettings):
 
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
 
+    # AI Assistant
+    LLM_API_URL: str | None = None
+    LLM_API_KEY: str | None = None
+    LLM_MODEL: str = "gpt-4o-mini"
+
     @field_validator("NVD_API_KEY", mode="before")
     @classmethod
     def empty_str_to_none(cls, v: str | None) -> str | None:
