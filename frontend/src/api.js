@@ -81,6 +81,10 @@ export function refreshNews() {
   return request("/api/news/refresh", { method: "POST" });
 }
 
+export function fetchNewsDetail(articleId) {
+  return request(`/api/news/${articleId}`);
+}
+
 export function createAssistantConversation(mode) {
   return request("/api/assistant/conversations", {
     method: "POST",

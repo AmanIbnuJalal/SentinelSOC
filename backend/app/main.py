@@ -11,6 +11,8 @@ from app.database import Base, engine, get_db
 from app.models import (  # noqa: F401
     AffectedProduct,
     Indicator,
+    NewsArticle,
+    NewsSourceStatus,
     PrioritizationConfig,
     SyncStatus,
     Vulnerability,
@@ -46,6 +48,10 @@ def _ensure_sqlite_columns() -> None:
             conn.execute(text("ALTER TABLE vulnerabilities ADD COLUMN ghsa_ids TEXT"))
         if "source_observations" not in cols:
             conn.execute(text("ALTER TABLE vulnerabilities ADD COLUMN source_observations TEXT"))
+    with engine.begin() as conn:
+        cols = {row[1] for row in conn.execute(text("PRAGMA table_info(news_articles)")).fetchall()}
+        if "image_url" not in cols:
+            conn.execute(text("ALTER TABLE news_articles ADD COLUMN image_url VARCHAR(2000)"))
 
 
 _ensure_sqlite_columns()

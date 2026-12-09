@@ -20,6 +20,7 @@ class NewsArticle(Base):
     publisher = Column(String(255), nullable=False, index=True)
     category = Column(String(64), nullable=False, index=True)
     url = Column(String(2000), nullable=False)
+    image_url = Column(String(2000), nullable=True)
     published_at = Column(DateTime(timezone=True), nullable=True, index=True)
     retrieved_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 

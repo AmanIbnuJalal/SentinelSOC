@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models.news import NewsArticle
+from app.models.news_source_status import NewsSourceStatus
 
 logger = logging.getLogger("sentinelsoc.news")
 
@@ -57,13 +58,16 @@ def _parse_date(value: str | None) -> datetime | None:
 def _category(title: str, description: str, categories: list[str]) -> str:
     text = f"{title} {description} {' '.join(categories)}".lower()
     rules = [
+        ("Security Advisories", ("security advisory", "advisory")),
+        ("Threat Intelligence", ("threat intelligence", "campaign", "indicator", "iocs")),
         ("Malware and Ransomware", ("ransomware", "malware", "trojan", "botnet")),
         ("Data Breaches", ("data breach", "breach", "leaked", "exposed data")),
         ("Phishing and Scams", ("phishing", "scam", "sms fraud", "social engineering")),
-        ("Cyberattacks", ("attack", "hacking", "exploit", "intrusion", "compromise")),
-        ("Vulnerabilities", ("vulnerability", "cve-", "patch", "zero-day", "zeroday")),
+        ("Exploit Developments", ("exploit development", "proof of concept", "poc", "weaponized")),
+        ("Cyberattacks", ("attack", "hacking", "intrusion", "compromise")),
+        ("Vulnerability Disclosures", ("vulnerability", "cve-", "patch", "zero-day", "zeroday")),
         ("Security Research", ("research", "project zero", "analysis", "disclosure")),
-        ("Enterprise Security", ("enterprise", "organization", "company", "government")),
+        ("Industry News", ("enterprise", "organization", "company", "government")),
     ]
     for category, terms in rules:
         if any(term in text for term in terms):
@@ -107,6 +111,17 @@ def _rss_items(root) -> list[dict]:
             for node in item.findall("category")
             if node.text
         ]
+        image_url = ""
+        for child in item:
+            local = child.tag.rsplit("}", 1)[-1]
+            if local in {"thumbnail", "content"}:
+                image_url = child.attrib.get("url") or ""
+                if image_url:
+                    break
+            if local == "enclosure":
+                image_url = child.attrib.get("url") or ""
+                if image_url:
+                    break
         items.append({
             "title": title,
             "link": link,
@@ -114,6 +129,7 @@ def _rss_items(root) -> list[dict]:
             "guid": guid,
             "pubDate": pub,
             "categories": categories,
+            "image_url": image_url,
         })
     return items
 
@@ -126,6 +142,15 @@ async def refresh_news(db: Session) -> dict:
     timeout = settings.REQUEST_TIMEOUT_SECONDS
     async with httpx.AsyncClient(follow_redirects=True) as client:
         for publisher, feed_url in NEWS_FEEDS:
+            status = db.query(NewsSourceStatus).filter(
+                NewsSourceStatus.publisher == publisher
+            ).first()
+            if status is None:
+                status = NewsSourceStatus(publisher=publisher, feed_url=feed_url)
+                db.add(status)
+            status.last_attempt_at = datetime.now(timezone.utc)
+            status.records_collected = 0
+            status.error_message = None
             try:
                 response = await client.get(
                     feed_url,
@@ -154,6 +179,9 @@ async def refresh_news(db: Session) -> dict:
                         if existing.summary != description[:500]:
                             existing.summary = description[:500]
                             changed = True
+                        if item["image_url"] and existing.image_url != item["image_url"]:
+                            existing.image_url = item["image_url"][:2000]
+                            changed = True
                         if changed:
                             updated += 1
                         continue
@@ -166,13 +194,18 @@ async def refresh_news(db: Session) -> dict:
                         publisher=publisher,
                         category=category,
                         url=url[:2000],
+                        image_url=item["image_url"][:2000] if item["image_url"] else None,
                         published_at=published_at,
                     ))
                     collected += 1
+                    status.records_collected += 1
+                status.last_success_at = datetime.now(timezone.utc)
                 db.commit()
             except Exception as exc:
                 db.rollback()
                 logger.exception("News feed refresh failed for %s", publisher)
+                status.error_message = str(exc)
+                db.commit()
                 failed.append({"publisher": publisher, "error": str(exc)})
 
     return {

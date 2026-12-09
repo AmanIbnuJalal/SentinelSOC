@@ -7,6 +7,7 @@ import {
   fetchVulnerabilityDetail,
   lookupCveOnline,
   fetchNews,
+  fetchNewsDetail,
   refreshNews,
   createAssistantConversation,
   sendAssistantMessage,
@@ -72,7 +73,10 @@ function App() {
   const [newsError, setNewsError] = useState(null);
   const [newsSearch, setNewsSearch] = useState("");
   const [newsCategory, setNewsCategory] = useState("All");
+  const [newsSort, setNewsSort] = useState("newest");
   const [newsRefreshMessage, setNewsRefreshMessage] = useState(null);
+  const [selectedNews, setSelectedNews] = useState(null);
+  const [newsDetailLoading, setNewsDetailLoading] = useState(false);
 
   // AI assistant state
   const [assistantMode, setAssistantMode] = useState("ask");
@@ -145,6 +149,7 @@ function App() {
       const data = await fetchNews({
         q: newsSearch,
         category: newsCategory,
+        sort: newsSort,
         page: newsData.page,
         page_size: 20,
       });
@@ -155,7 +160,7 @@ function App() {
     } finally {
       setNewsLoading(false);
     }
-  }, [newsSearch, newsCategory, newsData.page]);
+  }, [newsSearch, newsCategory, newsSort, newsData.page]);
 
   // Debounce search input
   useEffect(() => {
@@ -891,16 +896,28 @@ function App() {
                 {[
                   "All",
                   "General Cybersecurity",
-                  "Vulnerabilities",
+                  "Vulnerability Disclosures",
+                  "Security Advisories",
                   "Malware and Ransomware",
+                  "Exploit Developments",
                   "Data Breaches",
-                  "Phishing and Scams",
-                  "Cyberattacks",
+                  "Threat Intelligence",
                   "Security Research",
-                  "Enterprise Security",
+                  "Industry News",
                 ].map((category) => (
                   <option key={category} value={category}>{category}</option>
                 ))}
+              </select>
+              <select
+                value={newsSort}
+                onChange={(e) => {
+                  setNewsSort(e.target.value);
+                  setNewsData((prev) => ({ ...prev, page: 1 }));
+                }}
+                aria-label="Sort cybersecurity news"
+              >
+                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest first</option>
               </select>
             </div>
 
@@ -914,7 +931,24 @@ function App() {
               <>
                 <div className="news-grid">
                   {newsData.items.map((article) => (
-                    <article className="news-card" key={article.id}>
+                    <article
+                      className="news-card"
+                      key={article.id}
+                      onClick={async () => {
+                        setNewsDetailLoading(true);
+                        setSelectedNews(null);
+                        try {
+                          setSelectedNews(await fetchNewsDetail(article.id));
+                        } catch (err) {
+                          setNewsError(err.message || "Failed to load article details.");
+                        } finally {
+                          setNewsDetailLoading(false);
+                        }
+                      }}
+                    >
+                      {article.image_url && (
+                        <img className="news-card-image" src={article.image_url} alt="" />
+                      )}
                       <div className="news-card-meta">
                         <span className="news-category">{article.category}</span>
                         <span>{article.publisher}</span>
@@ -1076,6 +1110,63 @@ function App() {
               </form>
             </div>
           </section>
+        )}
+
+        {(selectedNews || newsDetailLoading) && (
+          <div className="modal-overlay" onMouseDown={() => setSelectedNews(null)}>
+            <article
+              className="news-detail-modal"
+              onMouseDown={(event) => event.stopPropagation()}
+            >
+              {newsDetailLoading ? (
+                <div className="modal-loading">Loading article details...</div>
+              ) : selectedNews ? (
+                <>
+                  <div className="news-detail-header">
+                    <div>
+                      <div className="news-detail-source">{selectedNews.publisher} • {selectedNews.category}</div>
+                      <h2>{selectedNews.title}</h2>
+                    </div>
+                    <button className="close" onClick={() => setSelectedNews(null)}>×</button>
+                  </div>
+                  {selectedNews.image_url && (
+                    <img className="news-detail-image" src={selectedNews.image_url} alt="" />
+                  )}
+                  <div className="news-detail-meta">
+                    <span>{selectedNews.published_at ? formatDisplayDate(selectedNews.published_at) : "Publication date unavailable"}</span>
+                    <a href={selectedNews.url} target="_blank" rel="noreferrer">Open original article →</a>
+                  </div>
+                  <div className="detail-section">
+                    <h3>{selectedNews.explanation.label}</h3>
+                    <p>{selectedNews.explanation.main_finding}</p>
+                    <div className="triage-disclaimer">Publisher metadata summary — not a substitute for the original article.</div>
+                  </div>
+                  <div className="detail-section">
+                    <h3>Why it matters</h3>
+                    <p>{selectedNews.explanation.why_it_matters}</p>
+                  </div>
+                  <div className="detail-section">
+                    <h3>Recommended defensive actions</h3>
+                    <ul>
+                      {selectedNews.explanation.defensive_actions.map((action) => (
+                        <li key={action}>{action}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  {selectedNews.explanation.related_cves.length > 0 && (
+                    <div className="detail-section">
+                      <h3>Related CVE identifiers mentioned by the publisher</h3>
+                      <div className="references">
+                        {selectedNews.explanation.related_cves.map((cve) => (
+                          <span key={cve}>{cve}</span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : null}
+            </article>
+          </div>
         )}
 
         {activePage === "Analytics" && (
